@@ -2242,7 +2242,7 @@ function playWholePoem(){
   if(!p)return;
   if(!('speechSynthesis' in window)){toast('设备不支持朗读哦');return}
   try{
-    speechSynthesis.cancel();
+    ttsStop();
     p.s.forEach((x,idx)=>{
       const u=new SpeechSynthesisUtterance(fixPron(x.l));
       u.lang='zh-CN';u.rate=0.8;u.pitch=1.1;
@@ -2561,7 +2561,7 @@ function playWholeStory(){
   if(!st){return}
   if(!('speechSynthesis' in window)){toast('设备不支持朗读哦');return}
   try{
-    speechSynthesis.cancel();
+    ttsStop();
     st.lines.forEach((ln,i)=>{
       const u=new SpeechSynthesisUtterance(fixPron(ln));
       u.lang='zh-CN';u.rate=0.85;u.pitch=1.1;
@@ -3028,7 +3028,7 @@ function playWholeOral(){
   if(!os)return;
   if(!('speechSynthesis' in window)){toast('设备不支持朗读哦');return}
   try{
-    speechSynthesis.cancel();
+    ttsStop();
     os.forEach(o=>{
       const u=new SpeechSynthesisUtterance(o.en);
       u.lang='en-US';u.rate=0.8;u.pitch=1.1;
@@ -3146,7 +3146,7 @@ function playWholeHm(){
   if(!cur)return;
   if(!('speechSynthesis' in window)){toast('设备不支持朗读哦');return}
   try{
-    speechSynthesis.cancel();
+    ttsStop();
     cur.book.s.forEach(s=>{
       const u=new SpeechSynthesisUtterance(s.en);
       u.lang='en-US';u.rate=0.8;u.pitch=1.1;
@@ -3216,20 +3216,47 @@ const PY_TTS={
   b:'玻',p:'坡',m:'摸',f:'佛',d:'得',t:'特',n:'讷',l:'勒',g:'哥',k:'科',h:'喝',
   j:'鸡',q:'欺',x:'希',zh:'知',ch:'吃',sh:'诗',r:'日',z:'资',c:'次',s:'思',y:'衣',w:'乌'
 };
+/* 停止朗读：只在引擎确实有事在干时才 cancel，iOS 上对空闲引擎 cancel 会卡死语音 */
+function ttsStop(){
+  try{
+    if(speechSynthesis.paused)speechSynthesis.resume();
+    if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel();
+  }catch(e){}
+}
 function speak(text){
   if(!('speechSynthesis' in window)){toast('设备不支持朗读哦');return}
   if(!text)return;
+  const raw=String(text);
   try{
-    speechSynthesis.cancel();
-    let t=fixPron(String(text));
+    ttsStop();
+    let t=fixPron(raw);
     /* 只有一个字母/韵母（拼音标签）时，用中文谐音读，避免英文腔 */
     if(PY_TTS[t])t=PY_TTS[t];
     const u=new SpeechSynthesisUtterance(t);
     u.lang=/[a-zA-Z]/.test(t)?'en-US':'zh-CN';
     u.rate=0.85;u.pitch=1.1;
-    // iOS 有时首次调用会被吞，延迟一点点再读更稳
-    setTimeout(()=>{ try{ speechSynthesis.speak(u); }catch(e){} },30);
-  }catch(e){}
+    /* 必须在点击手势内同步 speak，延迟调用会被 iOS 静默拦截 */
+    speechSynthesis.speak(u);
+  }catch(e){
+    /* 引擎偶发卡死的兜底：强停一次再读 */
+    try{ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(fixPron(raw)); u.lang='zh-CN'; u.rate=0.85; speechSynthesis.speak(u); }catch(_){}
+  }
+}
+/* 首次触摸时预激活语音引擎（iOS/PWA 下首个手势最关键） */
+if('speechSynthesis' in window){
+  let __ttsUnlocked=false;
+  document.addEventListener('touchstart',function(){
+    if(__ttsUnlocked)return;__ttsUnlocked=true;
+    try{
+      if(!speechSynthesis.speaking&&!speechSynthesis.pending&&!speechSynthesis.paused){
+        const u=new SpeechSynthesisUtterance(' ');u.volume=0;u.lang='zh-CN';speechSynthesis.speak(u);
+      }
+    }catch(e){}
+  },{once:true,passive:true});
+  /* 从后台切回来时如果引擎卡在暂停态，自动唤醒 */
+  document.addEventListener('visibilitychange',function(){
+    if(!document.hidden){ try{ if(speechSynthesis.paused)speechSynthesis.resume(); }catch(e){} }
+  });
 }
 
 /* ================= 对对碰游戏 ================= */
